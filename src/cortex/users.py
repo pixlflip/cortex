@@ -546,9 +546,8 @@ class IdentityService:
         )
         if principal is None:  # pragma: no cover - covered by the checks above
             return None
-        # A named API token is an agent (docs/agent-messaging.md). Callers
-        # that act through the token on someone else's behalf (OAuth
-        # delegation) must drop agent_name but keep token_id for policy.
+        # A named API token is an agent (docs/agent-messaging.md). An OAuth
+        # connector authorized with this token acts as the same agent.
         principal.token_id = int(row["id"])
         principal.agent_name = str(row["name"])
         return principal, user["username"]

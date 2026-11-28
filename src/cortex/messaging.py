@@ -115,9 +115,9 @@ class AgentMessaging:
     def agent_for(self, token_id: int | None, agent_name: str | None) -> Agent:
         """Resolve the caller to a live agent, or refuse.
 
-        Only a user API token presented directly as the bearer is an agent.
-        Config, legacy, stdio and OAuth-delegated principals carry no
-        ``agent_name`` and are refused here.
+        Only a user API token is an agent, presented as the bearer or as the
+        source credential of an OAuth grant. Config, legacy and stdio
+        principals carry no ``agent_name`` and are refused here.
         """
         if token_id is None or agent_name is None:
             raise MessagingError(

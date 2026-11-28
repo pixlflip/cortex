@@ -19,7 +19,7 @@ tool permitted to spend model tokens.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 import logging
 
@@ -280,12 +280,11 @@ class CortexServer(NoteWriteMixin):
             )
             if delegated is not None:
                 principal, _resolved_subject = delegated
-                # An OAuth client acts through the source token but is not
-                # that token's agent: keep token_id so token-subject policy
-                # still binds it, but give it no messaging identity.
-                if principal.agent_name is None:
-                    return principal
-                return replace(principal, agent_name=None)
+                # An OAuth connector acts as the agent named by the token
+                # pasted at consent (docs/agent-messaging.md). The source
+                # token is re-resolved on every call, so token rules,
+                # revocation and expiry bind the connector immediately.
+                return principal
         subject = token.client_id or ""
         # Cortex stores the namespaced authenticated identity in AccessToken's
         # client_id because the supported MCP 1.x SDK model has no subject

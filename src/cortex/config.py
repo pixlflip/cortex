@@ -130,9 +130,10 @@ class Principal:
     # from (directly, or as the source credential behind an OAuth grant).
     # Token-subject tool policy applies to it. None for every other source.
     token_id: int | None = None
-    # Agent address for messaging: the token's name, set only when the token
-    # itself was presented as the bearer. OAuth-delegated, config, legacy and
-    # stdio principals carry None and get no agent identity.
+    # Agent address for messaging: the token's name, set when the principal
+    # came from a user API token, directly or as the source credential of an
+    # OAuth grant. Config, legacy and stdio principals carry None and get no
+    # agent identity.
     agent_name: str | None = None
 
 

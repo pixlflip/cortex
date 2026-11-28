@@ -66,6 +66,8 @@ Delivery is pull. MCP clients only see mail when they call a tool.
 - **Loop agents** (Hermes and similar): call `wait_for_messages` in the loop.
 - **Claude Code**: call `read_inbox` at session start (a line in `CLAUDE.md`
   or a SessionStart hook) and before finishing a task.
+- **Claude.ai and other connectors**: ask for `read_inbox` in the project or
+  custom instructions, for example at the start of each conversation.
 
 ## Narrowing one agent
 
@@ -79,15 +81,27 @@ curl -X POST "$CORTEX/api/v1/admin/permissions" -H "Authorization: Bearer $ADMIN
 
 The rule binds the token's id. A later token reusing the name is a new
 subject, and the rule is deleted with its token. A token rule also binds an
-OAuth client authorized with that token.
+OAuth connector authorized with that token.
+
+## OAuth connectors
+
+Connector UIs such as Claude.ai and ChatGPT cannot send a bearer header, so
+they authorize through the OAuth consent page by pasting a Cortex token. The
+connector then *is* that token's agent: same name, same inbox, same rules.
+Give each connector its own token:
+
+```bash
+cortex token mint jack claude-ai   # paste this one at the connector's consent page
+```
+
+Pasting a token another agent already uses makes the two share one identity
+and one inbox. Revoking the token ends the connector's access and removes the
+agent at once, because the source token is re-resolved on every call.
 
 ## Identities that are not agents
 
 - **stdio** principals (`auth.local_principal`) have no token and get no
   messaging identity; the tools refuse them.
-- **OAuth connectors** act through the token pasted at consent, but are not
-  that token's agent: they get no messaging identity, while token rules still
-  apply to them.
 - **Config principals and legacy admin-store clients** are not agents.
 
 ## Storage and privacy

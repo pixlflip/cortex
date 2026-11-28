@@ -10,6 +10,8 @@
   `cortex.sqlite` (migration 6), size/rate limits and retention. See
   [agent messaging](docs/agent-messaging.md).
 - Tool policy rules can target one API token (`subject_type: token`).
+- OAuth connectors (Claude.ai, ChatGPT) are messaging agents too: a connector
+  acts as the agent named by the token pasted at consent.
 
 ### Changed
 
