@@ -84,6 +84,7 @@ module = [
     "cortex.scopes",
     "cortex.memory_policy",
     "cortex.db.vault_grants",
+    "cortex.messaging",
 ]
 # Equivalent to --strict (which mypy does not accept per module).
 disallow_untyped_defs = true

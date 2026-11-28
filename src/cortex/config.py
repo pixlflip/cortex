@@ -126,6 +126,15 @@ class Principal:
     # globs narrow every vault grant the user already holds; ``None`` means a
     # session/static credential with no token-level narrowing.
     token_scopes: list[str] | None = None
+    # ``api_tokens.id`` of the user API token this principal was resolved
+    # from (directly, or as the source credential behind an OAuth grant).
+    # Token-subject tool policy applies to it. None for every other source.
+    token_id: int | None = None
+    # Agent address for messaging: the token's name, set when the principal
+    # came from a user API token, directly or as the source credential of an
+    # OAuth grant. Config, legacy and stdio principals carry None and get no
+    # agent identity.
+    agent_name: str | None = None
 
 
 @dataclass
@@ -310,6 +319,21 @@ class WritesConfig:
 
 
 @dataclass
+class MessagingConfig:
+    # Same-owner agent messaging (docs/agent-messaging.md). Default false, like
+    # writes.enabled: with it off the messaging tools are never registered.
+    enabled: bool = False
+    # Largest accepted message body, in UTF-8 bytes.
+    max_body_bytes: int = 16384
+    # Messages one sender token may send in any rolling 60 seconds.
+    rate_per_minute: int = 60
+    # Acked messages are purged this many days after the ack.
+    retention_days: int = 30
+    # Upper bound for one wait_for_messages long-poll.
+    max_wait_seconds: int = 60
+
+
+@dataclass
 class MemoryPolicyConfig:
     """Always-on memory tool policy. There is no authorization-off switch."""
 
@@ -334,6 +358,7 @@ class CortexConfig:
     llm: LLMConfig = field(default_factory=LLMConfig)
     janitor: JanitorConfig = field(default_factory=JanitorConfig)
     writes: WritesConfig = field(default_factory=WritesConfig)
+    messaging: MessagingConfig = field(default_factory=MessagingConfig)
     memory_policy: MemoryPolicyConfig = field(default_factory=MemoryPolicyConfig)
     # None ⇒ LDAP integration fully off (the default).
     ldap: LdapConfig | None = None
@@ -568,6 +593,8 @@ def _build(raw: dict[str, Any], base_dir: Path) -> CortexConfig:
         enabled=writes_raw.get("enabled", False),
     )
 
+    messaging = _build_messaging(raw.get("messaging"))
+
     # Migration compatibility ONLY for these existing policy values. Retired
     # transport/enabled settings cannot construct or reactivate any broker.
     legacy_policy = raw.get("gateway", {}) or {}
@@ -606,11 +633,31 @@ def _build(raw: dict[str, Any], base_dir: Path) -> CortexConfig:
         llm=llm,
         janitor=janitor,
         writes=writes,
+        messaging=messaging,
         memory_policy=memory_policy,
         ldap=ldap,
     )
     _validate(cfg)
     return cfg
+
+
+def _build_messaging(raw: Any) -> MessagingConfig:
+    raw = raw or {}
+    if not isinstance(raw, dict):
+        raise ConfigError("messaging must be a mapping")
+    enabled = raw.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise ConfigError("messaging.enabled must be a boolean")
+    values: dict[str, int] = {}
+    defaults = MessagingConfig()
+    for key in ("max_body_bytes", "rate_per_minute", "retention_days", "max_wait_seconds"):
+        value = raw.get(key, getattr(defaults, key))
+        if type(value) is not int or value < 1:
+            raise ConfigError(f"messaging.{key} must be a positive integer")
+        values[key] = value
+    if values["max_wait_seconds"] > 300:
+        raise ConfigError("messaging.max_wait_seconds must be at most 300")
+    return MessagingConfig(enabled=enabled, **values)
 
 
 def _build_ldap(ldap_raw: Any) -> LdapConfig | None:

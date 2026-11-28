@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
@@ -52,8 +54,12 @@ class PolicyRoutesMixin(ApiBase):
             subject = self._get_user_or_404(subject_name)
         elif subject_type == "group":
             subject = self._get_group_or_404(subject_name)
+        elif subject_type == "token":
+            subject = self._get_live_token_or_404(subject_name or "")
         else:
-            raise ApiError(400, "invalid_request", "subject_type must be user or group")
+            raise ApiError(
+                400, "invalid_request", "subject_type must be user, group or token"
+            )
         server_id = body.get("server_id")
         if server_id is not None:
             raise ApiError(400, "invalid_request", "upstream tool permissions are retired")
@@ -69,6 +75,28 @@ class PolicyRoutesMixin(ApiBase):
             created_by=ident.user["id"],
         )
         return JSONResponse({"permission": rule}, status_code=201)
+
+    def _get_live_token_or_404(self, subject: str) -> dict:
+        """Resolve ``<username>/<token name>`` to one live token row. Rules
+        bind the token's id, so a later token with the same name is a new
+        subject and inherits nothing."""
+        username, sep, name = subject.partition("/")
+        if not sep or not username or not name:
+            raise ApiError(
+                400, "invalid_request", "token subject must be '<username>/<token name>'"
+            )
+        user = self._get_user_or_404(username)
+        now = int(time.time())
+        matches = [
+            row
+            for row in self.identity.tokens.list_for_user(user["id"])
+            if row["name"].lower() == name.lower()
+            and row["revoked_at"] is None
+            and (row["expires_at"] is None or row["expires_at"] > now)
+        ]
+        if len(matches) != 1:
+            raise ApiError(404, "not_found", _NOT_FOUND)
+        return matches[0]
 
     async def tool_permission_item(self, request: Request) -> Response:
         self._require_identity(request, admin=True)

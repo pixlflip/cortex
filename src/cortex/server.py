@@ -44,6 +44,7 @@ from .auth import (
 )
 from .config import CortexConfig, Principal
 from .memory_policy import GovernedFastMCP, ToolGovernor
+from .messaging import AgentMessaging
 from .llm import build_provider
 from .scopes import filter_paths, path_allowed
 from .recall import RecallHit, SemanticRetrieval, recall_hits, resolve_mode
@@ -179,6 +180,12 @@ class CortexServer(NoteWriteMixin):
         self.provider = build_provider(config.llm)
         # None unless search.semantic.enabled; used for hybrid retrieval only.
         self.semantic = SemanticRetrieval.from_config(config.search)
+        # Same-owner agent messaging; needs the identity DB (so never stdio).
+        self.messaging: AgentMessaging | None = (
+            AgentMessaging(identity.db, config.messaging)
+            if identity is not None and config.messaging.enabled
+            else None
+        )
         self.mcp = self._build_mcp(http)
         self._register()
         # Memory authorization is unconditional, never tied to a broker switch.
@@ -273,6 +280,10 @@ class CortexServer(NoteWriteMixin):
             )
             if delegated is not None:
                 principal, _resolved_subject = delegated
+                # An OAuth connector acts as the agent named by the token
+                # pasted at consent (docs/agent-messaging.md). The source
+                # token is re-resolved on every call, so token rules,
+                # revocation and expiry bind the connector immediately.
                 return principal
         subject = token.client_id or ""
         # Cortex stores the namespaced authenticated identity in AccessToken's

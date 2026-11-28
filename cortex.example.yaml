@@ -180,6 +180,16 @@ writes:
   # still removes all mutating Cortex tools when false.
   enabled: false
 
+messaging:
+  # Same-owner agent messaging (docs/agent-messaging.md): each named API token
+  # of a user is an agent that can find and message that user's other agents,
+  # never anyone else's. Default false: the messaging tools are not registered.
+  enabled: false
+  # max_body_bytes: 16384
+  # rate_per_minute: 60
+  # retention_days: 30
+  # max_wait_seconds: 60
+
 # LDAP / Active Directory integration (optional — the feature is fully OFF
 # while this block is absent). Requires the 'ldap' extra:
 #   pip install 'cortex-memory[ldap]'

@@ -116,6 +116,26 @@ def test_get_principal_resolves_oauth_delegated_user(monkeypatch, vault: Path):
     assert srv._get_principal() is expected
 
 
+def test_oauth_delegated_principal_keeps_agent_identity(monkeypatch, vault: Path):
+    # A connector authorized with a named API token is that token's agent.
+    srv = build_http_server(_http_config(vault))
+    expected = Principal(name="alice", scopes=["**"], token_id=7, agent_name="claude-ai")
+    srv.oauth_provider = SimpleNamespace(
+        resolve_delegated_principal=lambda token: (
+            (expected, "user:alice") if token == "oauth-access" else None
+        )
+    )
+    import cortex.server as server_mod
+
+    monkeypatch.setattr(
+        server_mod,
+        "get_access_token",
+        lambda: SimpleNamespace(client_id="oauth-client-1", token="oauth-access"),
+    )
+    principal = srv._get_principal()
+    assert principal.token_id == 7 and principal.agent_name == "claude-ai"
+
+
 # -- config validation -----------------------------------------------------
 
 def test_http_requires_token_bearing_principal(tmp_path: Path, monkeypatch):

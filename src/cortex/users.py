@@ -41,6 +41,7 @@ from .db import Database
 from .db.repos import (
     ApiTokensRepo,
     CreatedApiToken,
+    DuplicateTokenNameError,
     GroupsRepo,
     SessionsRepo,
     SettingsRepo,
@@ -65,6 +66,8 @@ OPERATOR = None
 # alphanumerics plus ``. _ -``. Notably no ``:`` (subject-namespace safety)
 # and no path separators (filesystem safety).
 _USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+# Token names double as agent addresses, so they share the username charset.
+_TOKEN_NAME_RE = _USERNAME_RE
 
 # Prefixes owned by other identity sources; a username squatting on one could
 # forge a foreign subject if the charset rule ever loosened (defense in depth
@@ -489,9 +492,22 @@ class IdentityService:
             if expires_in <= 0:
                 raise IdentityError("expires_in must be positive")
             expires_at = _now() + int(expires_in)
-        return self.tokens.create(
-            user["id"], name, scopes=scopes, expires_at=expires_at
-        )
+        name = name.strip()
+        if not _TOKEN_NAME_RE.match(name):
+            raise IdentityError(
+                "token name must be 1-64 letters, digits, '.', '_' or '-', "
+                "starting with a letter or digit"
+            )
+        try:
+            return self.tokens.create(
+                user["id"], name, scopes=scopes, expires_at=expires_at,
+                unique_live_name=True,
+            )
+        except DuplicateTokenNameError:
+            raise IdentityError(
+                f"a live token named {name!r} already exists for {username}; "
+                "revoke it first or pick another name"
+            )
 
     def list_tokens(self, username: str) -> list[dict]:
         user = self.get_user(username)
@@ -530,6 +546,10 @@ class IdentityService:
         )
         if principal is None:  # pragma: no cover - covered by the checks above
             return None
+        # A named API token is an agent (docs/agent-messaging.md). An OAuth
+        # connector authorized with this token acts as the same agent.
+        principal.token_id = int(row["id"])
+        principal.agent_name = str(row["name"])
         return principal, user["username"]
 
     def usernames(self) -> set[str]:

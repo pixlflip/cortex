@@ -33,7 +33,9 @@ classified; an admin or wildcard allow cannot make an upstream callable.
 Database principals retain existing semantics:
 
 1. Disabled accounts are denied, including a previously resolved principal.
-2. Any matching user or group deny wins, including over admin and explicit allow.
+2. Any matching user, group or token deny wins, including over admin and explicit allow.
+   Token rules (`subject_type: token`, subject `<user>/<token name>`) bind one
+   API token; see [agent messaging](agent-messaging.md).
 3. Admin or explicit user/group allow grants the tool, not an extra vault grant.
 4. Otherwise the existing read/write defaults apply. Writes default to denied.
 

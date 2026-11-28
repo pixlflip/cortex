@@ -198,6 +198,7 @@ never modifies vault content.
 | Accounts, vault ownership and grants | [docs/account-vaults.md](docs/account-vaults.md) |
 | Users, groups, LDAP, tokens | [docs/multi-user.md](docs/multi-user.md) |
 | Tool policy and the broker retirement | [docs/memory-policy.md](docs/memory-policy.md) |
+| Agent-to-agent messaging | [docs/agent-messaging.md](docs/agent-messaging.md) |
 | Memory lifecycle | [docs/memory-lifecycle.md](docs/memory-lifecycle.md) |
 | Janitor | [docs/memory-janitor.md](docs/memory-janitor.md) |
 | Hybrid / semantic search | [docs/local-semantic-search.md](docs/local-semantic-search.md) |
