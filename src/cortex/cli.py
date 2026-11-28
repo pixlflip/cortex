@@ -315,6 +315,12 @@ def cmd_sync(args: argparse.Namespace) -> int:
     cfg = _load(args)
     results = run_sync_all(cfg)
     failed = False
+    if cfg.messaging.enabled and cfg.database.path.exists():
+        from .db import Database
+        from .messaging import AgentMessaging
+
+        purged = AgentMessaging(Database(cfg.database.path), cfg.messaging).purge_expired()
+        print(f"messaging: purged {purged} expired message(s)")
     for vault_id, outcome in results:
         if isinstance(outcome, Exception):
             failed = True

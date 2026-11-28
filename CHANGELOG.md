@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- Same-owner agent messaging (`messaging.enabled`, off by default): each named
+  user API token is an agent that can list, message and long-poll its owner's
+  other agents, never another owner's. Eight `cortex.*` tools, messages in
+  `cortex.sqlite` (migration 6), size/rate limits and retention. See
+  [agent messaging](docs/agent-messaging.md).
+- Tool policy rules can target one API token (`subject_type: token`).
+
+### Changed
+
+- Minting a token now requires a slug name that is unique among the user's
+  live tokens (case-insensitive). Existing duplicates keep working.
+
 ## 0.3.0 — Unreleased (date set when tagged)
 
 **Breaking release.** Read [upgrading to 0.3.0](docs/upgrading.md) first: it

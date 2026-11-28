@@ -80,10 +80,13 @@ scope"), so callers cannot probe for what exists outside their grant.
   any allow, then the configured read/write defaults. Unknown tool IDs fail
   closed. See [memory policy](docs/memory-policy.md).
 - **Writes switch.** With `writes.enabled: false` (the default) mutating tools
-  are never registered, whatever the policy says.
+  are never registered, whatever the policy says. `messaging.enabled` gates
+  the agent messaging tools the same way.
+- **Token rules.** Policy rules may also target one API token
+  (`subject_type: token`), still deny-wins.
 
 Authorization-critical modules (`access`, `scopes`, `memory_policy`,
-`db.vault_grants`) are type-checked strictly and held to a 95% coverage floor
+`db.vault_grants`, `messaging`) are type-checked strictly and held to a 95% coverage floor
 in CI.
 
 ## 4. Storage
@@ -91,7 +94,8 @@ in CI.
 ```
 data/
 ├── cortex.sqlite            identity, tokens, sessions, tool policy + audit,
-│                            vault grants, janitor reports, settings
+│                            vault grants, janitor reports, settings,
+│                            agent messages
 ├── vaults/<account>/        Obsidian vault = git working tree (source of truth)
 ├── indexes/<account>.index.sqlite  rebuildable FTS5 index + embeddings
 └── archive/                 archived account vaults (history preserved)
@@ -103,7 +107,8 @@ data/
 - **Git** is the single audit trail and rollback mechanism. Each MCP mutation is
   one commit whose message records actor and reason; `cortex sync` snapshots
   human edits the same way.
-- **The SQLite identity database** holds no note content. Its schema is
+- **The SQLite identity database** holds no note content (agent messages are
+  the one kind of owner content kept there, never in a vault). Its schema is
   migrated forward by `cortex migrate` / `cortex init`; historical tables from
   the retired gateway are kept inert rather than dropped.
 - **Indexes** are caches: delete them and `cortex index` rebuilds them.
@@ -143,6 +148,12 @@ Write tools (registered only with `writes.enabled: true`; each needs a
 `write_note`, `patch_note`, `append_note`, `update_frontmatter`,
 `set_memory_state`, `supersede_note`, `delete_note`, `move_note`, `put_file`.
 
+Messaging tools (registered only with `messaging.enabled: true`; each named
+user API token is an agent that sees only its owner's agents):
+`whoami`, `set_description`, `list_agents`, `send_message`, `read_inbox`,
+`ack`, `wait_for_messages`, `read_thread`. Messages live in `cortex.sqlite`,
+never in a vault. See [agent messaging](docs/agent-messaging.md).
+
 Code layout: `mcp_tools/read_tools.py` and `mcp_tools/write_tools.py` register
 thin wrappers; the mutation logic lives in `note_writes.NoteWriteMixin` so it
 is unit-testable without MCP plumbing.
@@ -180,6 +191,7 @@ These are exercised end to end by `tests/test_e2e_mcp.py`, which runs the real
 | JSON API handlers | `api_routes/` (`_base`, `identity`, `vaults`, `policy`) |
 | Identity | `auth`, `oauth`, `sessions`, `users`, `ldap`, `pwhash`, `admin` |
 | Authorization | `access`, `scopes`, `memory_policy`, `db/vault_grants` |
+| Messaging | `messaging`, `mcp_tools/messaging_tools` |
 | Storage | `vault`, `vaults`, `gitlog`, `db/` |
 | Retrieval | `search_index`, `embeddings`, `recall`, `memory_lifecycle` |
 | Models | `llm/` |

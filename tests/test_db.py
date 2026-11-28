@@ -50,6 +50,8 @@ EXPECTED_TABLES = {
     "janitor_reports",
     "app_settings",
     "vault_grants",
+    "agent_profiles",
+    "agent_messages",
 }
 
 

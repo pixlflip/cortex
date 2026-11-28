@@ -19,7 +19,7 @@ tool permitted to spend model tokens.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 import logging
 
@@ -44,6 +44,7 @@ from .auth import (
 )
 from .config import CortexConfig, Principal
 from .memory_policy import GovernedFastMCP, ToolGovernor
+from .messaging import AgentMessaging
 from .llm import build_provider
 from .scopes import filter_paths, path_allowed
 from .recall import RecallHit, SemanticRetrieval, recall_hits, resolve_mode
@@ -179,6 +180,12 @@ class CortexServer(NoteWriteMixin):
         self.provider = build_provider(config.llm)
         # None unless search.semantic.enabled; used for hybrid retrieval only.
         self.semantic = SemanticRetrieval.from_config(config.search)
+        # Same-owner agent messaging; needs the identity DB (so never stdio).
+        self.messaging: AgentMessaging | None = (
+            AgentMessaging(identity.db, config.messaging)
+            if identity is not None and config.messaging.enabled
+            else None
+        )
         self.mcp = self._build_mcp(http)
         self._register()
         # Memory authorization is unconditional, never tied to a broker switch.
@@ -273,7 +280,12 @@ class CortexServer(NoteWriteMixin):
             )
             if delegated is not None:
                 principal, _resolved_subject = delegated
-                return principal
+                # An OAuth client acts through the source token but is not
+                # that token's agent: keep token_id so token-subject policy
+                # still binds it, but give it no messaging identity.
+                if principal.agent_name is None:
+                    return principal
+                return replace(principal, agent_name=None)
         subject = token.client_id or ""
         # Cortex stores the namespaced authenticated identity in AccessToken's
         # client_id because the supported MCP 1.x SDK model has no subject

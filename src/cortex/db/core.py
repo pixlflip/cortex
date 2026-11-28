@@ -279,6 +279,101 @@ def _m0005_vault_grants(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX idx_vault_grants_owner ON vault_grants(owner_user_id)")
 
 
+def _m0006_agent_messaging(conn: sqlite3.Connection) -> None:
+    """Same-owner agent messaging (docs/agent-messaging.md).
+
+    A live API token is an agent. Messages live here, never in a vault: they
+    would bury memory and bloat git history and the search index. Both
+    endpoints must belong to the message's ``user_id``; a trigger enforces
+    that in SQL so no code path can address another owner's agent.
+
+    ``tool_permissions`` is rebuilt (SQLite cannot alter a CHECK) so rules
+    may target a single token (``subject_type = 'token'``). No other table
+    references it, and every row is copied unchanged.
+    """
+    conn.execute("""
+        CREATE TABLE agent_profiles (
+            token_id    INTEGER PRIMARY KEY REFERENCES api_tokens(id) ON DELETE CASCADE,
+            description TEXT,
+            updated_at  INTEGER NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE agent_messages (
+            id         INTEGER PRIMARY KEY,
+            user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            from_token INTEGER NOT NULL REFERENCES api_tokens(id) ON DELETE CASCADE,
+            to_token   INTEGER NOT NULL REFERENCES api_tokens(id) ON DELETE CASCADE,
+            thread_id  INTEGER,
+            body       TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            read_at    INTEGER,
+            acked_at   INTEGER,
+            expires_at INTEGER
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX idx_agent_messages_inbox ON agent_messages(to_token, acked_at, id)"
+    )
+    conn.execute(
+        "CREATE INDEX idx_agent_messages_sender ON agent_messages(from_token, created_at)"
+    )
+    conn.execute(
+        "CREATE INDEX idx_agent_messages_thread ON agent_messages(user_id, thread_id)"
+    )
+    conn.execute(
+        "CREATE INDEX idx_agent_messages_expiry ON agent_messages(expires_at)"
+    )
+    conn.execute("""
+        CREATE TRIGGER agent_messages_same_owner
+        BEFORE INSERT ON agent_messages
+        WHEN (SELECT user_id FROM api_tokens WHERE id = NEW.from_token) IS NOT NEW.user_id
+          OR (SELECT user_id FROM api_tokens WHERE id = NEW.to_token) IS NOT NEW.user_id
+        BEGIN
+            SELECT RAISE(ABORT, 'agent message endpoints must share one owner');
+        END
+    """)
+    conn.execute("""
+        CREATE TABLE tool_permissions_v6 (
+            id           INTEGER PRIMARY KEY,
+            subject_type TEXT NOT NULL CHECK (subject_type IN ('user', 'group', 'token')),
+            subject_id   INTEGER NOT NULL,
+            server_id    INTEGER REFERENCES mcp_servers(id) ON DELETE CASCADE,
+            tool_pattern TEXT NOT NULL,
+            effect       TEXT NOT NULL CHECK (effect IN ('allow', 'deny')),
+            created_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            created_at   INTEGER NOT NULL
+        )
+    """)
+    conn.execute("""
+        INSERT INTO tool_permissions_v6
+            (id, subject_type, subject_id, server_id, tool_pattern, effect,
+             created_by, created_at)
+        SELECT id, subject_type, subject_id, server_id, tool_pattern, effect,
+               created_by, created_at
+        FROM tool_permissions
+    """)
+    conn.execute("DROP TABLE tool_permissions")
+    conn.execute("ALTER TABLE tool_permissions_v6 RENAME TO tool_permissions")
+    conn.execute(
+        "CREATE INDEX idx_tool_permissions_subject "
+        "ON tool_permissions(subject_type, subject_id)"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX idx_tool_permissions_unique "
+        "ON tool_permissions(subject_type, subject_id, server_id, tool_pattern)"
+    )
+    # Token rules die with their token; user/group rows are untouched.
+    conn.execute("""
+        CREATE TRIGGER api_tokens_drop_token_rules
+        AFTER DELETE ON api_tokens
+        BEGIN
+            DELETE FROM tool_permissions
+            WHERE subject_type = 'token' AND subject_id = OLD.id;
+        END
+    """)
+
+
 def _split_statements(script: str) -> list[str]:
     """Split a DDL script into single statements for ``execute()``.
 
@@ -310,6 +405,7 @@ MIGRATIONS: list[Migration] = [
     Migration(3, "runtime_settings", _m0003_runtime_settings),
     Migration(4, "stdio_mcp_servers", _m0004_stdio_mcp_servers),
     Migration(5, "vault_grants", _m0005_vault_grants),
+    Migration(6, "agent_messaging", _m0006_agent_messaging),
 ]
 
 

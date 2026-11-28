@@ -94,7 +94,7 @@ jobs:
       - name: Enforce coverage on authorization modules
         run: >
           coverage report --fail-under=95
-          --include='src/cortex/access.py,src/cortex/scopes.py,src/cortex/memory_policy.py,src/cortex/db/vault_grants.py'
+          --include='src/cortex/access.py,src/cortex/scopes.py,src/cortex/memory_policy.py,src/cortex/db/vault_grants.py,src/cortex/messaging.py'
 
       - name: Upload coverage report
         if: matrix.python-version == '3.13'

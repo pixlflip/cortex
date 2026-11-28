@@ -26,11 +26,27 @@ _WRITE_TOOLS = frozenset(f"cortex.{name}" for name in (
     "put_file", "write_note", "patch_note", "append_note", "update_frontmatter",
     "set_memory_state", "supersede_note", "delete_note", "move_note",
 ))
+# Same-owner agent messaging (docs/agent-messaging.md). These never touch a
+# vault, so they follow the read default; messaging.enabled is their switch
+# and token-subject rules can narrow one agent (e.g. deny send_message).
+MESSAGING_TOOLS = frozenset(f"cortex.{name}" for name in (
+    "whoami", "set_description", "list_agents", "send_message", "read_inbox",
+    "ack", "wait_for_messages", "read_thread",
+))
 
 
 def memory_tool_ids(config: CortexConfig) -> list[str]:
     """The registered memory inventory, also used by permission previews."""
-    return sorted(_READ_TOOLS | (_WRITE_TOOLS if config.writes.enabled else set()))
+    return sorted(_registered(config))
+
+
+def _registered(config: CortexConfig) -> frozenset[str]:
+    tools = _READ_TOOLS
+    if config.writes.enabled:
+        tools = tools | _WRITE_TOOLS
+    if config.messaging.enabled:
+        tools = tools | MESSAGING_TOOLS
+    return tools
 
 
 def _tool_id(name: str) -> str:
@@ -45,8 +61,10 @@ class PermissionResolver:
         self.identity = identity
 
     def allowed(self, principal: Principal, tool_id: str) -> bool:
-        if tool_id not in _READ_TOOLS | _WRITE_TOOLS:
+        if tool_id not in _READ_TOOLS | _WRITE_TOOLS | MESSAGING_TOOLS:
             return False  # even administrators cannot resurrect upstream tools
+        if tool_id in MESSAGING_TOOLS and not self.config.messaging.enabled:
+            return False
         user = (
             self.identity.users.get_by_username(principal.name)
             if self.identity is not None else None
@@ -60,7 +78,7 @@ class PermissionResolver:
         assert self.identity is not None
         groups = self.identity.groups.groups_for_user(user["id"])
         rules = self.identity.tool_permissions.matching(
-            user["id"], [g["id"] for g in groups], tool_id
+            user["id"], [g["id"] for g in groups], tool_id, principal.token_id
         )
         if any(rule["effect"] == "deny" for rule in rules):
             return False
@@ -93,6 +111,8 @@ def _audit_argument_shape(arguments: dict[str, Any]) -> tuple[str, str, str | No
         "include_frontmatter", "include_historical", "include_sha256",
         "max_notes", "budget_chars", "patch", "frontmatter", "state",
         "new_path", "old_path", "superseded_by",
+        # messaging: key names only, never recipients, bodies or ids
+        "to", "thread_id", "ids", "timeout_s", "description", "include_read",
     }
     keys = sorted(key for key in arguments if key in known_keys)
     summary = json.dumps({"keys": keys, "bytes": len(encoded),
@@ -141,6 +161,7 @@ class ToolGovernor:
                 self.identity.tool_audit.record(
                     subject=f"user:{principal.name}" if user else principal.name,
                     user_id=user["id"] if user else None,
+                    api_token_id=principal.token_id,
                     server=server, tool=tool, decision=decision, vault=vault,
                     args_digest=digest, args_summary=summary,
                     duration_ms=int((time.monotonic() - started) * 1000),

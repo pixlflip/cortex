@@ -365,6 +365,10 @@ class CreatedApiToken:
     token_prefix: str
 
 
+class DuplicateTokenNameError(ValueError):
+    """A user already holds a live token with this name."""
+
+
 class ApiTokensRepo:
     def __init__(self, db: Database):
         self.db = db
@@ -376,13 +380,20 @@ class ApiTokensRepo:
         *,
         scopes: list[str] | None = None,
         expires_at: int | None = None,
+        unique_live_name: bool = False,
     ) -> CreatedApiToken:
+        """Insert a new token. With ``unique_live_name`` the name must not
+        match (case-insensitively) another live token of the same user; the
+        check runs inside the insert's write transaction, so two concurrent
+        mints cannot both pass it."""
         name = name.strip()
         if not name:
             raise ValueError("token name is required")
         token = TOKEN_PREFIX + secrets.token_urlsafe(32)
         salt, digest = hash_secret(token)
         with self.db.transaction() as conn:
+            if unique_live_name and self._live_name_taken(conn, user_id, name):
+                raise DuplicateTokenNameError(name)
             cur = conn.execute(
                 """
                 INSERT INTO api_tokens (user_id, name, token_prefix, salt,
@@ -445,6 +456,19 @@ class ApiTokensRepo:
                     "SELECT * FROM api_tokens WHERE id = ?", (cur.lastrowid,)
                 ).fetchone()
             )
+
+    @staticmethod
+    def _live_name_taken(conn: Any, user_id: int, name: str) -> bool:
+        row = conn.execute(
+            """
+            SELECT 1 FROM api_tokens
+            WHERE user_id = ? AND lower(name) = lower(?)
+              AND revoked_at IS NULL
+              AND (expires_at IS NULL OR expires_at > ?)
+            """,
+            (user_id, name, _now()),
+        ).fetchone()
+        return row is not None
 
     def get(self, token_id: int) -> dict | None:
         with self.db.connection() as conn:
@@ -646,8 +670,8 @@ class ToolPermissionsRepo:
         server_id: int | None = None,
         created_by: int | None = None,
     ) -> dict:
-        if subject_type not in ("user", "group"):
-            raise ValueError("subject_type must be user or group")
+        if subject_type not in ("user", "group", "token"):
+            raise ValueError("subject_type must be user, group or token")
         if effect not in ("allow", "deny"):
             raise ValueError("effect must be allow or deny")
         if server_id is not None:
@@ -704,6 +728,7 @@ class ToolPermissionsRepo:
         user_id: int,
         group_ids: builtins.list[int],
         tool_id: str,
+        token_id: int | None = None,
     ) -> builtins.list[dict]:
         rules = self.list()
         return [
@@ -712,6 +737,11 @@ class ToolPermissionsRepo:
             if (
                 (rule["subject_type"] == "user" and rule["subject_id"] == user_id)
                 or (rule["subject_type"] == "group" and rule["subject_id"] in group_ids)
+                or (
+                    token_id is not None
+                    and rule["subject_type"] == "token"
+                    and rule["subject_id"] == token_id
+                )
             )
             and rule["server_id"] is None
             and fnmatch.fnmatchcase(tool_id, rule["tool_pattern"])

@@ -28,6 +28,7 @@ from .repos import (
     ApiTokensRepo,
     CreatedApiToken,
     CreatedSession,
+    DuplicateTokenNameError,
     GroupsRepo,
     SessionsRepo,
     ToolAuditRepo,
@@ -54,5 +55,6 @@ __all__ = [
     "ToolAuditRepo",
     "CreatedApiToken",
     "CreatedSession",
+    "DuplicateTokenNameError",
     "import_admin_state",
 ]
