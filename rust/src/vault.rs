@@ -12,7 +12,7 @@ use crate::config::resolve_path;
 use crate::pyfmt::{py_len, py_prefix, py_splitlines, py_strip, universal_newlines};
 use crate::yaml::{self, Yaml};
 
-static FRONTMATTER_RE: Lazy<Regex> =
+pub static FRONTMATTER_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?s)\A---\r?\n(.*?)\r?\n---\r?\n?(.*)\z").unwrap());
 pub static HEADING_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(#{1,6})\s+(.*?)\s*#*\s*$").unwrap());
 
