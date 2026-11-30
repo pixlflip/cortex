@@ -16,7 +16,6 @@
 x-cortex: &cortex
   build:
     context: .
-    # args: { EXTRAS: "openai" }   # uncomment to bundle a provider SDK
   image: ${CORTEX_IMAGE:-cortex:latest}
   environment:
     CORTEX_CONFIG: /data/cortex.yaml
@@ -36,7 +35,7 @@ services:
     ports:
       - "8765:8765"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=3)"]
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "--max-time", "3", "http://127.0.0.1:8765/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3

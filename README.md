@@ -64,8 +64,7 @@ freshness numbers stay current.
 
 ```bash
 git clone https://github.com/pixlflip/cortex.git && cd cortex
-python3 -m venv .venv && . .venv/bin/activate
-pip install .
+cargo install --locked --path rust                # puts `cortex` on PATH
 cp cortex.example.yaml cortex.yaml          # edit to taste
 cortex check
 cortex init
@@ -212,11 +211,17 @@ never modifies vault content.
 
 ## Development
 
+Cortex ships as the Rust crate in `rust/`. The Python package in `src/` is
+the reference implementation it was ported from; its test suite stays as the
+parity referee and runs against the Rust binary when `CORTEX_BIN` is set.
+
 ```bash
+cd rust && cargo test && cargo build --release && cd ..
 pip install -c requirements/dev.txt -e ".[dev]"   # the versions CI uses
+CORTEX_BIN=$PWD/rust/target/release/cortex pytest # referee the Rust binary
 ruff check src tests
 mypy
-pytest --cov                                      # includes end-to-end MCP tests
+pytest --cov                                      # the Python reference itself
 ```
 
 Dependencies are declared as ranges in `pyproject.toml` and locked in

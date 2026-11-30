@@ -8,7 +8,6 @@ bodies never reach the server log or the tool audit.
 from __future__ import annotations
 
 import subprocess
-import sys
 import time
 
 import anyio
