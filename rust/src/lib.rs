@@ -1,5 +1,14 @@
+pub mod access;
+pub mod admin;
+pub mod auth;
 pub mod config;
 pub mod db;
+pub mod embeddings;
+pub mod gitlog;
+pub mod search_index;
+pub mod users;
+pub mod vault;
+pub mod vaults;
 pub mod pwhash;
 pub mod pyfmt;
 pub mod scopes;

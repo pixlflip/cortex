@@ -22,6 +22,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 yaml-rust2 = "0.10"
 regex = "1"
+fancy-regex = "0.14"
 rusqlite = { version = "0.37", features = ["bundled"] }
 sha2 = "0.10"
 hmac = "0.12"
@@ -62,3 +63,11 @@ tempfile = "3"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# PBKDF2 at 200k iterations is unbearably slow unoptimised; keep tests fast.
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3

@@ -233,3 +233,86 @@ mod tests {
         );
     }
 }
+
+/// Python `str.isspace()` for one character.
+pub fn is_py_space(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\u{0b}' | '\u{0c}' | '\r' | '\u{1c}'..='\u{1f}' | ' ' | '\u{85}' | '\u{a0}')
+        || (c as u32 > 0xff && c.is_whitespace())
+}
+
+/// Python `str.strip()` (no arguments).
+pub fn py_strip(s: &str) -> &str {
+    s.trim_matches(is_py_space)
+}
+
+/// Python `str.splitlines()` (no keepends).
+pub fn py_splitlines(s: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let bytes: Vec<(usize, char)> = s.char_indices().collect();
+    let mut i = 0;
+    while i < bytes.len() {
+        let (pos, c) = bytes[i];
+        let is_break = matches!(
+            c,
+            '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        );
+        if is_break {
+            out.push(&s[start..pos]);
+            let mut next = pos + c.len_utf8();
+            if c == '\r' && i + 1 < bytes.len() && bytes[i + 1].1 == '\n' {
+                next += 1;
+                i += 1;
+            }
+            start = next;
+        }
+        i += 1;
+    }
+    if start < s.len() {
+        out.push(&s[start..]);
+    }
+    out
+}
+
+/// Universal-newline translation applied by Python text-mode reads.
+pub fn universal_newlines(s: &str) -> String {
+    if !s.contains('\r') {
+        return s.to_string();
+    }
+    s.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// Number of code points (Python `len(str)`).
+pub fn py_len(s: &str) -> usize {
+    s.chars().count()
+}
+
+/// `s[:n]` by code points.
+pub fn py_prefix(s: &str, n: usize) -> &str {
+    match s.char_indices().nth(n) {
+        Some((i, _)) => &s[..i],
+        None => s,
+    }
+}
+
+#[cfg(test)]
+mod str_tests {
+    use super::*;
+    #[test]
+    fn splitlines() {
+        assert_eq!(py_splitlines("a\r\nb\rc\n"), vec!["a", "b", "c"]);
+        assert_eq!(py_splitlines(""), Vec::<&str>::new());
+        assert_eq!(py_splitlines("a\n\nb"), vec!["a", "", "b"]);
+        assert_eq!(py_strip("  x \u{3000}"), "x");
+    }
+}
+
+/// Python `str.split()` (no arguments): whitespace runs, no empty items.
+pub fn py_split(s: &str) -> Vec<&str> {
+    s.split(is_py_space).filter(|t| !t.is_empty()).collect()
+}
+
+/// Python `str.rstrip()`.
+pub fn py_rstrip(s: &str) -> &str {
+    s.trim_end_matches(is_py_space)
+}
