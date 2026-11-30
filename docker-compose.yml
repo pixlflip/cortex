@@ -35,7 +35,7 @@ services:
     ports:
       - "8765:8765"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "--max-time", "3", "http://127.0.0.1:8765/healthz"]
+      test: ["CMD", "cortex", "healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3

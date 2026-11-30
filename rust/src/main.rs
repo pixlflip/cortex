@@ -60,6 +60,12 @@ enum Cmd {
     },
     /// snapshot pending vault changes, reindex, and (adapter: git) pull/push
     Sync,
+    /// probe a running server's /healthz (container healthcheck; exit 0 when ready)
+    Healthcheck {
+        /// readiness URL to probe
+        #[arg(long, default_value = "http://127.0.0.1:8765/healthz")]
+        url: String,
+    },
     /// run bounded maintenance analysis across all vaults
     Janitor {
         /// run a report-only pass even when janitor.enabled is false
@@ -961,6 +967,27 @@ fn cmd_serve(config: &Option<String>) -> CmdResult {
     Ok(0)
 }
 
+/// The container healthcheck: no config needed, so it also reports a server
+/// that is up but not ready (503) as unhealthy without parsing anything.
+fn cmd_healthcheck(url: &str) -> CmdResult {
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+        .map_err(die)?;
+    match client.get(url).send() {
+        Ok(r) if r.status().is_success() => Ok(0),
+        Ok(r) => {
+            eprintln!("unhealthy: {url} returned {}", r.status().as_u16());
+            Ok(1)
+        }
+        Err(e) => {
+            eprintln!("unhealthy: {url}: {e}");
+            Ok(1)
+        }
+    }
+}
+
 fn run(cli: Cli) -> CmdResult {
     let c = &cli.config;
     match &cli.command {
@@ -972,6 +999,7 @@ fn run(cli: Cli) -> CmdResult {
         Cmd::Index { rebuild, embeddings } => cmd_index(c, *rebuild, *embeddings),
         Cmd::Sync => cmd_sync(c),
         Cmd::Janitor { force } => cmd_janitor(c, *force),
+        Cmd::Healthcheck { url } => cmd_healthcheck(url),
         Cmd::Db { action } => cmd_db(c, action),
         Cmd::User { action } => cmd_user(c, action),
         Cmd::Ldap { action } => cmd_ldap(c, action),

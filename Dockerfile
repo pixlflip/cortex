@@ -31,10 +31,10 @@ RUN cargo build --release --locked --offline \
 
 FROM debian:bookworm-slim AS base
 
-# git is required for the audit layer; curl drives the container healthcheck;
-# ca-certificates lets LLM/embedding providers and ldaps:// verify TLS.
+# git is required for the audit layer; ca-certificates lets LLM/embedding
+# providers and ldaps:// verify TLS. The healthcheck is the binary itself.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git curl ca-certificates \
+    && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /usr/local/bin/cortex /usr/local/bin/cortex
@@ -53,7 +53,7 @@ ENV CORTEX_CONFIG=/data/cortex.yaml \
 EXPOSE 8765
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD curl -fsS -o /dev/null --max-time 3 http://127.0.0.1:8765/healthz || exit 1
+  CMD ["cortex", "healthcheck"]
 
 LABEL org.opencontainers.image.title="Cortex" \
       org.opencontainers.image.description="A governed Obsidian-vault memory layer for AI agents, served over MCP." \
