@@ -112,37 +112,133 @@ pub fn call_tool(server: &CortexServer, principal: PrincipalFn, name: &str, argu
     }
 }
 
-/// Handle one JSON-RPC message. Returns the response for requests and None
+/// Per-connection protocol state (the SDK's ServerSession).
+#[derive(Debug, Default)]
+pub struct Session {
+    pub initialized: std::sync::atomic::AtomicBool,
+}
+
+/// A structurally valid JSON-RPC message (the SDK's `JSONRPCMessage`).
+pub enum Message {
+    Request { id: Value, method: String, params: Value },
+    Notification { method: String },
+    Response,
+}
+
+/// Validate one JSON-RPC message the way `JSONRPCMessage.model_validate` does.
+pub fn parse_message(v: &Value) -> Result<Message, String> {
+    let obj = v.as_object().ok_or("Input should be an object")?;
+    if obj.get("jsonrpc").and_then(|j| j.as_str()) != Some("2.0") {
+        return Err("jsonrpc: Input should be '2.0'".into());
+    }
+    let params_ok = |p: Option<&Value>| matches!(p, None | Some(Value::Null) | Some(Value::Object(_)));
+    let id_ok = |i: &Value| i.is_string() || i.is_i64() || i.is_u64();
+    if let Some(method) = obj.get("method") {
+        let method = method.as_str().ok_or("method: Input should be a valid string")?.to_string();
+        if !params_ok(obj.get("params")) {
+            return Err("params: Input should be a valid dictionary".into());
+        }
+        let params = match obj.get("params") {
+            Some(Value::Object(m)) => Value::Object(m.clone()),
+            _ => Value::Null,
+        };
+        return match obj.get("id") {
+            Some(id) if id_ok(id) => Ok(Message::Request { id: id.clone(), method, params }),
+            Some(_) => Err("id: Input should be a valid integer or string".into()),
+            None => Ok(Message::Notification { method }),
+        };
+    }
+    match (obj.get("id"), obj.get("result"), obj.get("error")) {
+        (Some(id), Some(Value::Object(_)), _) if id_ok(id) => Ok(Message::Response),
+        (Some(id), _, Some(Value::Object(e))) if id_ok(id) && e.get("code").map(|c| c.is_i64()).unwrap_or(false) => {
+            Ok(Message::Response)
+        }
+        _ => Err("Input does not match any JSON-RPC message type".into()),
+    }
+}
+
+/// Valid client request methods the server has no handler for.
+const UNHANDLED_CLIENT_METHODS: [&str; 8] = [
+    "completion/complete",
+    "logging/setLevel",
+    "resources/subscribe",
+    "resources/unsubscribe",
+    "tasks/get",
+    "tasks/result",
+    "tasks/list",
+    "tasks/cancel",
+];
+
+fn invalid_params(id: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": INVALID_PARAMS, "message": "Invalid request parameters", "data": ""}})
+}
+
+/// The `notifications/message` the SDK emits for an unreadable message.
+pub fn internal_error_log() -> Value {
+    json!({"jsonrpc": "2.0", "method": "notifications/message",
+           "params": {"level": "error", "logger": "mcp.server.exception_handler", "data": "Internal Server Error"}})
+}
+
+/// Handle one validated message. Returns the response for requests and None
 /// for notifications and responses.
-pub fn handle(server: &CortexServer, principal: PrincipalFn, msg: &Value) -> Option<Value> {
-    let Some(obj) = msg.as_object() else {
-        return Some(error_response(Value::Null, INVALID_REQUEST, "Invalid request"));
-    };
-    let Some(method) = obj.get("method").and_then(|m| m.as_str()) else {
-        // A response or malformed message; nothing to answer.
-        return None;
-    };
-    let id = obj.get("id").cloned();
-    let params = obj.get("params").cloned().unwrap_or(json!({}));
-    let id = id?; // notifications get no response
-    let result: Result<Value, (i64, String)> = match method {
-        "initialize" => Ok(initialize_result(params.get("protocolVersion").and_then(|v| v.as_str()))),
-        "ping" => Ok(json!({})),
-        "tools/list" => list_tools(server, principal).map_err(|e| (0, e)),
-        "tools/call" => {
-            let name = params.get("name").and_then(|n| n.as_str());
-            match name {
-                None => Err((INVALID_PARAMS, "Invalid request parameters".into())),
-                Some(name) => {
-                    let empty = Map::new();
-                    let args = params.get("arguments").and_then(|a| a.as_object()).unwrap_or(&empty);
-                    Ok(call_tool(server, principal, name, args))
-                }
+pub fn handle(server: &CortexServer, principal: PrincipalFn, session: &Session, msg: Message) -> Option<Value> {
+    use std::sync::atomic::Ordering;
+    let (id, method, params) = match msg {
+        Message::Request { id, method, params } => (id, method, params),
+        Message::Notification { method } => {
+            if method == "notifications/initialized" {
+                session.initialized.store(true, Ordering::SeqCst);
             }
+            return None;
+        }
+        Message::Response => return None,
+    };
+    let str_param = |k: &str| params.get(k).and_then(|v| v.as_str());
+    match method.as_str() {
+        "initialize" => {
+            let Some(version) = str_param("protocolVersion") else { return Some(invalid_params(id)) };
+            if !params.get("capabilities").map(|c| c.is_object()).unwrap_or(false)
+                || !params.get("clientInfo").map(|c| c.is_object()).unwrap_or(false)
+            {
+                return Some(invalid_params(id));
+            }
+            let r = ok(id, initialize_result(Some(version)));
+            session.initialized.store(true, Ordering::SeqCst);
+            return Some(r);
+        }
+        "ping" => return Some(ok(id, json!({}))),
+        _ => {}
+    }
+    let known = matches!(
+        method.as_str(),
+        "tools/list" | "tools/call" | "resources/list" | "resources/templates/list" | "resources/read" | "prompts/list" | "prompts/get"
+    ) || UNHANDLED_CLIENT_METHODS.contains(&method.as_str());
+    if !known || !session.initialized.load(Ordering::SeqCst) {
+        return Some(invalid_params(id));
+    }
+    let code0 = |m: String| Err::<Value, (i64, String)>((0, m));
+    let result: Result<Value, (i64, String)> = match method.as_str() {
+        "tools/list" => list_tools(server, principal).or_else(code0),
+        "tools/call" => {
+            let Some(name) = str_param("name") else { return Some(invalid_params(id)) };
+            let args = match params.get("arguments") {
+                None | Some(Value::Null) => Map::new(),
+                Some(Value::Object(m)) => m.clone(),
+                Some(_) => return Some(invalid_params(id)),
+            };
+            Ok(call_tool(server, principal, name, &args))
         }
         "resources/list" => Ok(json!({"resources": []})),
         "resources/templates/list" => Ok(json!({"resourceTemplates": []})),
         "prompts/list" => Ok(json!({"prompts": []})),
+        "resources/read" => match str_param("uri") {
+            Some(uri) => code0(format!("Unknown resource: {uri}")),
+            None => return Some(invalid_params(id)),
+        },
+        "prompts/get" => match str_param("name") {
+            Some(name) => code0(format!("Unknown prompt: {name}")),
+            None => return Some(invalid_params(id)),
+        },
         _ => Err((METHOD_NOT_FOUND, "Method not found".into())),
     };
     Some(match result {

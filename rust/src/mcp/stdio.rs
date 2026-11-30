@@ -4,24 +4,23 @@ use std::io::{BufRead, Write};
 
 use serde_json::Value;
 
-use super::{error_response, handle, PARSE_ERROR};
+use super::{handle, internal_error_log, parse_message, Session};
 use crate::server::CortexServer;
 
 pub fn serve(server: &CortexServer) -> std::io::Result<()> {
     let principal = server.principal.clone().ok_or_else(|| std::io::Error::other("stdio requires a bound principal"))?;
     let get = move || Ok(principal.clone());
+    let session = Session::default();
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
     for line in stdin.lock().lines() {
         let line = line?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        let response = match serde_json::from_str::<Value>(&line) {
-            Ok(msg) => handle(server, &get, &msg),
-            Err(e) => Some(error_response(Value::Null, PARSE_ERROR, &format!("Parse error: {e}"))),
+        let parsed = serde_json::from_str::<Value>(&line).map_err(|e| e.to_string()).and_then(|v| parse_message(&v));
+        let out = match parsed {
+            Ok(msg) => handle(server, &get, &session, msg),
+            Err(_) => Some(internal_error_log()),
         };
-        if let Some(r) = response {
+        if let Some(r) = out {
             serde_json::to_writer(&mut stdout, &r)?;
             stdout.write_all(b"\n")?;
             stdout.flush()?;
