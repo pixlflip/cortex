@@ -5,6 +5,7 @@ pub mod config;
 pub mod db;
 pub mod embeddings;
 pub mod gitlog;
+pub mod http;
 pub mod janitor;
 pub mod ldap;
 pub mod llm;
