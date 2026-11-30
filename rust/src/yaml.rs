@@ -205,6 +205,20 @@ pub fn map_set(map: &mut Vec<(Yaml, Yaml)>, key: Yaml, value: Yaml) {
 #[derive(Debug, Clone)]
 pub struct YamlError {
     pub message: String,
+    pub kind: YamlErrorKind,
+}
+
+/// Which Python exception PyYAML (or Cortex's unique loader) would raise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum YamlErrorKind {
+    /// `yaml.YAMLError` (scanner/parser/constructor errors).
+    Yaml,
+    /// A plain `ValueError` raised by a constructor (e.g. an impossible date).
+    Value,
+    /// `_UniqueLoader`: a repeated mapping key.
+    Duplicate,
+    /// `_UniqueLoader`: an unhashable mapping key.
+    Unhashable,
 }
 
 impl fmt::Display for YamlError {
@@ -216,7 +230,11 @@ impl fmt::Display for YamlError {
 impl std::error::Error for YamlError {}
 
 fn err(msg: impl Into<String>) -> YamlError {
-    YamlError { message: msg.into() }
+    YamlError { message: msg.into(), kind: YamlErrorKind::Yaml }
+}
+
+fn verr(msg: impl Into<String>) -> YamlError {
+    YamlError { message: msg.into(), kind: YamlErrorKind::Value }
 }
 
 // ---------------------------------------------------------------------------
@@ -306,7 +324,7 @@ fn construct_int(value: &str) -> Result<Yaml, YamlError> {
     if v.starts_with('-') || v.starts_with('+') {
         v.remove(0);
     }
-    let bad = || err(format!("invalid literal for int(): {:?}", value));
+    let bad = || verr(format!("invalid literal for int(): {:?}", value));
     let n = if v == "0" {
         0
     } else if let Some(rest) = v.strip_prefix("0b") {
@@ -384,13 +402,13 @@ fn construct_timestamp(value: &str) -> Result<Yaml, YamlError> {
     let month: u32 = caps["month"].parse().unwrap();
     let day: u32 = caps["day"].parse().unwrap();
     if !(1..=12).contains(&month) {
-        return Err(err("month must be in 1..12"));
+        return Err(verr("month must be in 1..12"));
     }
     if day < 1 || day > days_in_month(year, month) {
-        return Err(err("day is out of range for month"));
+        return Err(verr("day is out of range for month"));
     }
     if year < 1 {
-        return Err(err(format!("year {} is out of range", year)));
+        return Err(verr(format!("year {} is out of range", year)));
     }
     let Some(hour) = caps.name("hour") else {
         return Ok(Yaml::Date(year, month, day));
@@ -399,13 +417,13 @@ fn construct_timestamp(value: &str) -> Result<Yaml, YamlError> {
     let minute: u32 = caps["minute"].parse().unwrap();
     let second: u32 = caps["second"].parse().unwrap();
     if hour > 23 {
-        return Err(err("hour must be in 0..23"));
+        return Err(verr("hour must be in 0..23"));
     }
     if minute > 59 {
-        return Err(err("minute must be in 0..59"));
+        return Err(verr("minute must be in 0..59"));
     }
     if second > 59 {
-        return Err(err("second must be in 0..59"));
+        return Err(verr("second must be in 0..59"));
     }
     let mut fraction: u32 = 0;
     if let Some(f) = caps.name("fraction") {
@@ -424,7 +442,7 @@ fn construct_timestamp(value: &str) -> Result<Yaml, YamlError> {
         let tm: i32 = caps.name("tz_minute").map(|m| m.as_str().parse().unwrap()).unwrap_or(0);
         let total = th * 60 + tm;
         if total >= 24 * 60 {
-            return Err(err("offset must be a timedelta strictly between -timedelta(hours=24) and timedelta(hours=24)."));
+            return Err(verr("offset must be a timedelta strictly between -timedelta(hours=24) and timedelta(hours=24)."));
         }
         if total == 0 {
             iso.push_str("+00:00");
@@ -517,14 +535,19 @@ impl Builder {
                         return;
                     }
                     if matches!(key, Yaml::Seq(_) | Yaml::Map(_)) {
+                        let unique = self.unique_keys;
                         self.error.get_or_insert_with(|| {
-                            err("while constructing a mapping\nfound unhashable key")
+                            let mut e = err("while constructing a mapping\nfound unhashable key");
+                            if unique {
+                                e = YamlError { message: "invalid frontmatter key".into(), kind: YamlErrorKind::Unhashable };
+                            }
+                            e
                         });
                         return;
                     }
                     if self.unique_keys && entries.iter().any(|(k, _)| *k == key) {
                         self.error.get_or_insert_with(|| {
-                            err(format!("duplicate key {:?}", key.py_str()))
+                            YamlError { message: "duplicate frontmatter key".into(), kind: YamlErrorKind::Duplicate }
                         });
                         return;
                     }
