@@ -344,8 +344,30 @@ fn stem(path: &str) -> String {
     }
 }
 
-static INLINE_TAG: once_cell::sync::Lazy<fancy_regex::Regex> =
-    once_cell::sync::Lazy::new(|| fancy_regex::Regex::new(r"(?<![\w/])#([A-Za-z0-9_/-]+)").unwrap());
+// Python's `(?<![\w/])#([A-Za-z0-9_/-]+)`, without the lookbehind. fancy_regex
+// needs its backtracking VM for the lookbehind, which exceeds its backtrack
+// limit on large notes (~1 MB); its `captures_iter` then yields the same `Err`
+// forever without advancing, so `.flatten()` spun a request at 100% CPU. The
+// linear-time `regex` crate plus a check of the preceding char is equivalent:
+// a tag body cannot contain `#`, so a rejected match never hides a valid one.
+static INLINE_TAG: once_cell::sync::Lazy<regex::Regex> =
+    once_cell::sync::Lazy::new(|| regex::Regex::new(r"#([A-Za-z0-9_/-]+)").unwrap());
+static TAG_BLOCKER: once_cell::sync::Lazy<regex::Regex> =
+    once_cell::sync::Lazy::new(|| regex::Regex::new(r"^[\w/]$").unwrap());
+
+fn inline_tags(body: &str) -> Vec<String> {
+    INLINE_TAG
+        .captures_iter(body)
+        .filter(|c| {
+            let start = c.get(0).map_or(0, |m| m.start());
+            match body[..start].chars().next_back() {
+                Some(prev) => !TAG_BLOCKER.is_match(prev.encode_utf8(&mut [0u8; 4])),
+                None => true,
+            }
+        })
+        .map(|c| c[1].to_string())
+        .collect()
+}
 static WIKILINK: once_cell::sync::Lazy<regex::Regex> =
     once_cell::sync::Lazy::new(|| regex::Regex::new(r"!?(?:\[\[)([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]").unwrap());
 
@@ -1249,9 +1271,7 @@ impl ApiV1 {
         for path in filter_paths(bundle.store.list_notes(), &scoped.scopes) {
             let Ok(note) = bundle.store.read_note(&path) else { continue };
             let mut found: BTreeSet<String> = fm_tags(&note.fm()).iter().map(|v| v.trim_start_matches('#').to_string()).collect();
-            for c in INLINE_TAG.captures_iter(&note.body).flatten() {
-                found.insert(c[1].to_string());
-            }
+            found.extend(inline_tags(&note.body));
             for t in found {
                 if !t.is_empty() {
                     tags.entry(t).or_default().push(path.clone());
@@ -1392,7 +1412,19 @@ mod tests {
     #[test]
     fn links_and_tags() {
         assert_eq!(link_targets("see [[A note#h|alias]] and ![[img.png]]"), vec!["A note", "img.png"]);
-        let caps: Vec<String> = INLINE_TAG.captures_iter("x #a b/#c #d/e").flatten().map(|c| c[1].to_string()).collect();
-        assert_eq!(caps, vec!["a", "d/e"]);
+        assert_eq!(inline_tags("x #a b/#c #d/e"), vec!["a", "d/e"]);
+        assert_eq!(inline_tags("#start a#b é#c _#d (#e) #f#g"), vec!["start", "e", "f"]);
+    }
+
+    #[test]
+    fn inline_tags_terminate_on_large_notes() {
+        // A tag-free stretch of ~1.2 MB: fancy_regex scanned it under the
+        // lookbehind, exceeded its backtrack limit and captures_iter never
+        // advanced past the error (a real 1.1 MB vault note spun the request).
+        let prose = "Some ordinary prose with words and numbers 123 but no tags at all here. ".repeat(17_000);
+        let body = format!("#first {prose}#last");
+        let started = std::time::Instant::now();
+        assert_eq!(inline_tags(&body), vec!["first", "last"]);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 }
