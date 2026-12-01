@@ -17,7 +17,7 @@
 # Build stage: the release binary from the Rust crate in rust/. Dependabot's
 # docker ecosystem keeps both base images current; pin digests here as it
 # proposes them.
-FROM rust:1.97-slim-bookworm AS build
+FROM rust:1.99-slim-bookworm AS build
 
 WORKDIR /src
 # Fetch dependencies first so this layer caches across source-only changes.
