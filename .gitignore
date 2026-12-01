@@ -44,3 +44,5 @@ cortex.index.sqlite*
 # OS noise
 .DS_Store
 Thumbs.db
+
+/rust/target

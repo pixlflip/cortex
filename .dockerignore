@@ -21,3 +21,4 @@ cortex.admin.json
 *.netrc
 tests
 docs
+rust/target

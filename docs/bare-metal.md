@@ -1,7 +1,7 @@
 # Running Cortex on bare metal (Debian / Proxmox LXC)
 
 Docker is the easy path, but Cortex also runs directly on a host with nothing
-but Python and git — straight from the repo, no edits required. This is the path
+but git and one `cortex` binary built from the repo, no edits required. This is the path
 for a Proxmox/Debian LXC, a VM, or a Raspberry Pi.
 
 > This guide is a **template**. It uses placeholder values (paths, a service
@@ -12,7 +12,9 @@ for a Proxmox/Debian LXC, a VM, or a Raspberry Pi.
 
 ```bash
 apt update
-apt install -y python3 python3-venv git
+apt install -y git curl build-essential
+# A current Rust toolchain (Debian's packaged cargo is too old):
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 ```
 
 ## 2. Get the code and install
@@ -24,12 +26,14 @@ useradd --system --create-home --home-dir /srv/cortex --shell /bin/bash cortex
 runuser -u cortex -- bash -lc '
   cd /srv/cortex
   git clone https://github.com/pixlflip/cortex.git app
-  cd app
-  python3 -m venv .venv
-  . .venv/bin/activate
-  pip install .
+  cd app/rust
+  cargo build --release --locked
 '
+install -m 0755 /srv/cortex/app/rust/target/release/cortex /usr/local/bin/cortex
 ```
+
+If you already run the container image, you can copy the binary out of it
+instead of building: `docker cp "$(docker create ghcr.io/pixlflip/cortex:latest)":/usr/local/bin/cortex /usr/local/bin/cortex`.
 
 ## 3. Configure
 
@@ -49,7 +53,6 @@ The default config runs locally with no API key and the LLM disabled.
 
 ```bash
 runuser -u cortex -- bash -lc '
-  cd /srv/cortex/app && . .venv/bin/activate
   export CORTEX_CONFIG=/srv/cortex/cortex.yaml
   cortex check
   cortex init       # database, first admin, private vault, git baselines
@@ -126,10 +129,10 @@ The shipped unit already references `/srv/cortex/cortex.env` if present.
 
 ```bash
 runuser -u cortex -- bash -lc '
-  cd /srv/cortex/app && git pull && . .venv/bin/activate && pip install .
-  export CORTEX_CONFIG=/srv/cortex/cortex.yaml
-  cortex migrate
+  cd /srv/cortex/app && git pull && cd rust && cargo build --release --locked
 '
+install -m 0755 /srv/cortex/app/rust/target/release/cortex /usr/local/bin/cortex
+CORTEX_CONFIG=/srv/cortex/cortex.yaml runuser -u cortex -- cortex migrate
 systemctl restart cortex
 ```
 

@@ -14,34 +14,30 @@
 # (docs/http-exposure.md). For a local stdio MCP client, run with `-i` and no
 # TTY (see the `stdio` profile in docker-compose.yml).
 
-# Pinned by digest for reproducible builds; Dependabot proposes updates.
-FROM python:3.13-slim-bookworm@sha256:a5a7017efc5969e00ae2b91c8eb0631049a569652aa4ffc4501769049ae45c72 AS base
+# Build stage: the release binary from the Rust crate in rust/. Dependabot's
+# docker ecosystem keeps both base images current; pin digests here as it
+# proposes them.
+FROM rust:1.97-slim-bookworm AS build
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+WORKDIR /src
+# Fetch dependencies first so this layer caches across source-only changes.
+COPY rust/Cargo.toml rust/Cargo.lock ./
+RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
+    && cargo fetch --locked \
+    && rm -rf src
+COPY rust/src ./src
+RUN cargo build --release --locked --offline \
+    && install -m 0755 target/release/cortex /usr/local/bin/cortex
 
-# git is required for the audit layer.
+FROM debian:bookworm-slim AS base
+
+# git is required for the audit layer; ca-certificates lets LLM/embedding
+# providers and ldaps:// verify TLS. The healthcheck is the binary itself.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git \
+    && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app
-
-# Install hash-locked runtime dependencies first so this layer caches across
-# source-only changes. Regenerate the lock with scripts/lock.sh (see
-# requirements/README.md).
-COPY requirements/runtime.txt ./requirements/runtime.txt
-RUN pip install --no-cache-dir --require-hashes -r requirements/runtime.txt
-
-COPY pyproject.toml README.md LICENSE ./
-COPY src ./src
-RUN pip install --no-cache-dir --no-deps .
-
-# Optional provider extras: build with --build-arg EXTRAS=openai etc. These are
-# resolved at build time and are not covered by the runtime lock.
-ARG EXTRAS=""
-RUN if [ -n "$EXTRAS" ]; then pip install --no-cache-dir ".[$EXTRAS]"; fi
+COPY --from=build /usr/local/bin/cortex /usr/local/bin/cortex
 
 # Non-root runtime user owning the data dir.
 RUN useradd --system --create-home --home-dir /data cortex \
@@ -57,7 +53,7 @@ ENV CORTEX_CONFIG=/data/cortex.yaml \
 EXPOSE 8765
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=3)" || exit 1
+  CMD ["cortex", "healthcheck"]
 
 LABEL org.opencontainers.image.title="Cortex" \
       org.opencontainers.image.description="A governed Obsidian-vault memory layer for AI agents, served over MCP." \

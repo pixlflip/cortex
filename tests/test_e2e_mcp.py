@@ -38,6 +38,9 @@ def anyio_backend():
     return "asyncio"
 
 SRC = Path(__file__).resolve().parents[1] / "src"
+# CORTEX_BIN=/path/to/cortex runs these tests against another build of the
+# CLI (the Rust port) instead of `python -m cortex.cli`.
+CORTEX_CMD = [os.environ["CORTEX_BIN"]] if os.environ.get("CORTEX_BIN") else [sys.executable, "-m", "cortex.cli"]
 CANARY_ALICE = "alice-private-canary-6f1e"
 CANARY_BOB = "bob-private-canary-91c3"
 WRITE_TOOLS = {"write_note", "patch_note", "append_note", "delete_note", "move_note", "put_file"}
@@ -59,7 +62,7 @@ def _env(config: Path) -> dict[str, str]:
 
 def _cli(config: Path, *args: str) -> str:
     proc = subprocess.run(
-        [sys.executable, "-m", "cortex.cli", *args],
+        [*CORTEX_CMD, *args],
         env=_env(config),
         capture_output=True,
         text=True,
@@ -156,7 +159,7 @@ llm: {{ provider: none }}
     }
     log = (root / "server.log").open("w")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "cortex.cli", "serve"],
+        [*CORTEX_CMD, "serve"],
         env=_env(config),
         stdout=log,
         stderr=subprocess.STDOUT,
@@ -354,8 +357,8 @@ llm: {{ provider: none }}
 
 async def test_stdio_scopes_and_write_switch(stdio_config):
     params = StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "cortex.cli", "serve"],
+        command=CORTEX_CMD[0],
+        args=[*CORTEX_CMD[1:], "serve"],
         env=_env(stdio_config),
     )
     async with stdio_client(params) as (read, write):

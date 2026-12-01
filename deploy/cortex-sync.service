@@ -12,11 +12,11 @@ Wants=network-online.target
 Type=oneshot
 User=cortex
 Group=cortex
-WorkingDirectory=/srv/cortex/app
+WorkingDirectory=/srv/cortex
 Environment=CORTEX_CONFIG=/srv/cortex/cortex.yaml
 # Secrets (tokens, API keys) live here, not in the config file. Optional.
 EnvironmentFile=-/srv/cortex/cortex.env
-ExecStart=/srv/cortex/app/.venv/bin/cortex sync
+ExecStart=/usr/local/bin/cortex sync
 
 # Hardening: Cortex only needs its own data dir writable.
 NoNewPrivileges=true

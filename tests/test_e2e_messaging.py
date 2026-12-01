@@ -8,14 +8,13 @@ bodies never reach the server log or the tool audit.
 from __future__ import annotations
 
 import subprocess
-import sys
 import time
 
 import anyio
 import httpx
 import pytest
 
-from test_e2e_mcp import _api, _cli, _env, _free_port, _http_session, _mint, _payload, _text, _tool_names
+from test_e2e_mcp import CORTEX_CMD, _api, _cli, _env, _free_port, _http_session, _mint, _payload, _text, _tool_names
 
 pytestmark = [pytest.mark.e2e, pytest.mark.anyio]
 
@@ -67,7 +66,7 @@ llm: {{ provider: none }}
     log_path = root / "server.log"
     log = log_path.open("w")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "cortex.cli", "serve"],
+        [*CORTEX_CMD, "serve"],
         env=_env(config), stdout=log, stderr=subprocess.STDOUT,
     )
     base = f"http://127.0.0.1:{port}"

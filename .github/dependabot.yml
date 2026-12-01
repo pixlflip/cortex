@@ -21,7 +21,7 @@ updates:
       actions:
         patterns: ["*"]
 
-  # Updates the digest-pinned python base image in the Dockerfile.
+  # Updates the Rust build and Debian runtime base images in the Dockerfile.
   - package-ecosystem: docker
     directory: /
     schedule:
